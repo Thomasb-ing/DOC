@@ -1,3 +1,4 @@
+import enum
 import matplotlib.pyplot as plt
 import random as rd
 from math import sqrt,exp
@@ -300,7 +301,7 @@ def Make_fonction_cout_2(phi,jeu_donnee,L_Classifieur):
                 eta=m[mid-i-1]/(n[i]+m[mid-i-1])
                 C=Make_C_etha(phi,eta)
                 somme+=(n[i]+m[mid-i-1])*C(-np.dot(beta,table[i]))
-                # Attention, -np.dot(beta,table[i]) = X_i
+                # Attention, C_eta(-aXj), eta=m/(n+m) est pareil que C_eta(aXj), eta=n/(n+m)
         return(somme/len(jeu_donnee))
     return(R2)
 
@@ -329,7 +330,7 @@ def Make_tab_dR2(dphi,quantite):
                     eta=m[mid-i-1]/(n[i]+m[mid-i-1])
                     dC=Make_dC_etha(dphi,eta)
                     somme+=(n[i]+m[mid-i-1])*dC(-np.dot(beta,table[i]))*(-table[i][j])
-                    #/!\ -table[i][j] car on a les -X_j dans notre table
+                    #/!\ -table[i][j] car on a les X_j dans notre table
                     #/!\ -np.dot(beta,table[i])=X_j
             return(somme/taille_jeu_donne)
         dR.append(func)
@@ -381,6 +382,59 @@ def Make_ddR2_dbi2_pi(ddR2,beta,i):
     return(ddR2_dbi2_pi)
 
 ###########################################################
+############## JACOBIEN DE LA FONCTION COUT ###############
+###########################################################
+
+def Make_Jacobien(ddphi,quantite):
+    """ 
+        INPUT :
+                ddphi : derivé seconde de la fonction de classification
+                quantite : tableau de quantite ( non trié !!!!)
+    
+        OUTPUT :
+                Jacobien : taille (1*nbr_classifieur) qui contient les dérivés secondes partielles dans une liste
+                            Jacobien[i+j-2]=d^2 R2/db_i*db_j"""
+
+    taille_jeu_donne=np.sum(quantite)
+    mid=int(len(quantite)/2)
+    n=quantite[:mid]
+    m=quantite[mid:]
+    n_classifieur=int(log(len(quantite))/log(2))
+    table=Make_table_verite(n_classifieur)
+    Jacobien=[]
+    for i in range(n_classifieur):
+        for j in range(n_classifieur):
+            def func(beta,i=i,j=j):
+                somme=0
+                for k in range(mid):
+                    if ((n[k]+m[mid-k-1]) == 0):
+                        somme+=0
+                    else:
+                        eta=m[mid-k-1]/(n[i]+m[mid-k-1])
+                        ddC=Make_ddC_etha(ddphi,eta)
+                        somme+=(n[k]+m[mid-k-1])*ddC(-np.dot(beta,table[k]))*(-table[k][i])*(-table[k][j])
+                        #-np.dot(beta,table[k]) =X_k
+                        #(-table[k][i])*(-table[k][j]) = d^2X_k/db_i*db_j
+                return(somme/taille_jeu_donne)
+            Jacobien.append(func)
+    return(Jacobien)
+
+def eval_Jacobien(Jac,x):
+    """
+        INPUT : 
+                Jac : liste des derivées partielles secondes obtenues via Make_Jacobien
+                x   : valeur de R^n ou n est le nombre de classifieurs
+        OUTPUT :
+                Jacobien_val : tableau n*n de valeur du jacobien évalué en x"""
+    n=len(x)               
+    Jacobien=np.resize(Jac,(3,3))
+    Jacobien_val=np.zeros([n,n])
+    for i in range(n):
+        for j in range(n):
+            Jacobien_val[i,j]=Jacobien[i,j](x)
+    return(Jacobien_val)
+
+###########################################################
 ######################## NEWTON 1D ########################
 ###########################################################
 
@@ -419,7 +473,6 @@ def Relaxation_Newton1D(phi,dphi,ddphi,L_Classifieur,jeu_donnee,x0,R2_min=False,
     norm2_pres=1 # norme2 de la diff entre x_n et sol_exact
     
     while(ite<nmax):
-        print(x)
         tab_x[ite]=x
         tab_R2_x[ite]=R2(x)
         for i in range(len(x0)):
@@ -434,18 +487,24 @@ def Relaxation_Newton1D(phi,dphi,ddphi,L_Classifieur,jeu_donnee,x0,R2_min=False,
             print(norm2_pres)
     print("Il a fallu "+str(ite)+" iteration(s)")
     if(tab_val):
-        return([tab_x,tab_R2_x])
+        return([tab_x,tab_R2_x,ite])
     else:
         return(x)
 
-def Relaxation_Newton1D_err(phi,dphi,ddphi,L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=None,tab_val=False):
+def Relaxation_Newton1D_err(phi,dphi,ddphi,L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=None,tab_val=False,exp_or_logit="True"):
     """ trouve le minimum de la fonciton cout convexifié pour une liste de classsifieur, 
     un jeu de donnée et les 2 premieres derivés de la fonction calibré pour la classification
     Boucle while à pour condition norm2(erreur)<epsi"""
     
     # Construction des outils necessaires à l'algo
     quantite=quantity_err(L_Classifieur,jeu_donnee)
-    sol_exact=find_sol_exact_3(quantite) # solution exacte explicite (cas 3 classifieurs)
+
+    # On calcule la solution exacte en fonction de si c'est phi= exp(-x) ou logit(x) par defaut utilise exp(-x)
+    if(exp_or_logit): 
+        sol_exact=find_sol_exact_3(quantite,False)# solution exacte explicite (cas 3 classifieurs)
+    else:
+        sol_exact=sol_exact_logit_3(quantite,False)
+    
     # Tableau des derivé premiere seconde partielle
     R2=Make_fonction_cout_2(phi,jeu_donnee,L_Classifieur)
     dfunc_tab=Make_tab_dR2(dphi,quantite)
@@ -460,7 +519,7 @@ def Relaxation_Newton1D_err(phi,dphi,ddphi,L_Classifieur,jeu_donnee,x0,epsi=10**
     tab_x=np.zeros([nmax,len(x0)]) # on va entreposer les valeurs de x_n
     tab_R2_x=np.zeros(nmax)  # on va entreposer les valeurs de R2(x_n)
     tab_norm2_err_R2=np.zeros(nmax) # norme2 de la diff entre R2(x_n) et R2(sol_exact)
-
+    tab_norm2_err=np.zeros(nmax)
     # Valeur initiale
     x=x0 
     norm2_err=1
@@ -476,6 +535,7 @@ def Relaxation_Newton1D_err(phi,dphi,ddphi,L_Classifieur,jeu_donnee,x0,epsi=10**
         tab_R2_x[ite]=R2(x)
         tab_norm2_err_R2[ite]=np.abs((R2(x)-R2_min))
         norm2_err=np.linalg.norm(np.array(x)-np.array(sol_exact))
+        tab_norm2_err[ite]=norm2_err
         print(norm2_err)
         for i in range(len(x0)):
             #on construit la fonction partielle par apport à la i-ème composante ainsi que sa derivé
@@ -486,10 +546,10 @@ def Relaxation_Newton1D_err(phi,dphi,ddphi,L_Classifieur,jeu_donnee,x0,epsi=10**
 
     print("Il a fallu "+str(ite)+" iteration(s)")
     if(tab_val):
-        return([tab_x,tab_R2_x,tab_norm2_err_R2,ite]) #renvoie les valeurs de xn, R2(xn), et err=R2(xn)-R2(sol_exact) et le nbr iteration 
+        return([tab_x,tab_norm2_err,tab_norm2_err_R2,ite]) #renvoie les valeurs de xn, R2(xn), et err=R2(xn)-R2(sol_exact) et le nbr iteration 
     else:
         return(x)
-############### Minimum obtenu en jouant sur le tableau des valeurs logiques ############
+############### ALGORITHME RELAXATION AVEC MIN SUR COMP EXACT POUR EXP(-X) et sur X_j ############
 def Relaxation_exact_3_exp_err(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=None,tab_val=False):
     """ trouve le minimum de la fonction cout convexifié pour une liste de classsifieur, 
     un jeu de donnée et les 2 premieres derivés de la fonction calibré pour la classification
@@ -499,7 +559,7 @@ def Relaxation_exact_3_exp_err(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=No
     
     # Construction des outils necessaires à l'algo
     quantite_=quantity_err(L_Classifieur,jeu_donnee)
-    # quantite_=[2,2,3,1,1,2,2,4]
+    #quantite_=[1,2,3,2,1,1,2,3] # pour tester la veracité du programme
     quantite=tableau_reorga_3(quantite_)
     
     X_exact=find_sol_exact_3(quantite_,return_X=True)
@@ -523,9 +583,9 @@ def Relaxation_exact_3_exp_err(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=No
     ite=0
     while(norm2_err>epsi and ite<nmax):
         tab_x[ite]=x 
-        print(norm2_err)
+        print("erreur à l'iteration "+str(ite)+" : "+str(norm2_err))
         for i in range(len(x0)):
-            x[i]=1/2*log(func_relaxation_exact(x,i+1,quantite)) # on met i+1 car commence à 0 donc X_1 est indexé par 0 et etc
+            x[i]=1/2*log(func_relaxation_exact3_exp(x,i+1,quantite)) # on met i+1 car commence à 0 donc X_1 est indexé par 0 et etc
         ite+=1
         norm2_err=np.linalg.norm(np.array(x)-np.array(X_exact)) # calcul norme 2 de l'erreur entre X à l'étape m et X_exact
         tab_err.append(norm2_err)
@@ -535,57 +595,342 @@ def Relaxation_exact_3_exp_err(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=No
     else:
         return(x)
 
-def func_relaxation_exact(X,j,quantite):
+def func_relaxation_exact3_exp(X,j,quantite):
     """
         INPUT:
                 X:valeur des (Xi)i>1 à l'etape m
                 j:l'indice du Xj qu'on veut calculer pour l'etape m+1 (donc entre 1 et 3)
-                quantite: quantite deja trié par tableau_reorga_3
+                quantite: quantite deja trié par tableau_reorga_3 :[n0,n3,n2,n1,m1,m2,m3,m0]
         OUTPUT:
                 mj+m0*prod(-X_i!=j)/nj+n0*prod(X_i!=j)
     """
     quotient=0
     n=len(quantite)
 
-    prodnum=quantite[n-1]
-    proddeno=quantite[0]
+    prodnum=quantite[n-1] #m0
+    proddeno=quantite[0]  #n0
     X_sansXj=X[:j-1]+X[j:] # on enleve Xj dans le tableau des X
     for x in X_sansXj:
         proddeno=proddeno*exp(x)
         prodnum=prodnum*exp(-x)
     
-    nj=quantite[4-j]
-    mj=quantite[3+j]
+    nj=quantite[4-j]   #nj 
+    mj=quantite[3+j]   #mj  
     quotient=(mj+prodnum)/(nj+proddeno)
+    # print("j:"+str(j))
+    # print("quotitent :"+str(quotient))
     return(quotient)
-        
-def Relaxation_Newton1D_quantite(phi,dphi,ddphi,quantite,x0,epsi=10**(-5),tab_val=False):
-    x=x0;
-    nmax=int(log(1/epsi))  # pour atteindre presicision epsi on a besoin de nmax iteration
-    tab_x=np.zeros([nmax,len(x0)])
-    tab_R2_x=np.zeros(nmax)
-    # Tableau des derivé premiere seconde partielle
-    dfunc_tab=Make_tab_dR2(dphi,quantite)
-    ddfunc_tab=Make_tab_ddR2(ddphi,quantite)
+
+############### ALGORITHME RELAXATION AVEC MIN SUR COMP EXACT POUR 3 CLASSIFIEURS POUR EXP(-X) et sur b_j ############
+def Relaxation_exact_3_exp_beta(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=None,tab_val=False):
+    """ trouve le minimum de la fonction cout convexifié pour une liste de classsifieur, 
+    un jeu de donnée et les 2 premieres derivés de la fonction calibré pour la classification
+    Boucle while avec une convergence sur les X_j par apport à ceux exactes
+    N'utilise pas Newton dans l'algo de relaxtion mais une solution explicite
+    On resonne avec les beta_j """
+    
+    # Construction des outils necessaires à l'algo
+    quantite_=quantity_err(L_Classifieur,jeu_donnee)
+    #quantite_=[1,2,3,2,1,1,2,3] # pour tester la veracité du programme
+    quantite=tableau_reorga_3(quantite_)
+    
+    beta_exact=find_sol_exact_3(quantite_,return_X=False) # sol exacte pour exp
+    print("sol exacte beta : "+str(beta_exact))
+    # Creation  des Tableaux
+    if (not nmax):
+        nmax=int(log(1/epsi))
+    # pour atteindre presicision epsi on a besoin de nmax iterations
+    tab_x=np.zeros([nmax,len(x0)]) # on va entreposer les valeurs de x_n
+
+    # Valeur initiale
+    x=x0 
+    norm2_err=np.linalg.norm(np.array(x)-np.array(beta_exact))
+    tab_err=[norm2_err]
+
+    # #initialisation 1ere val tableaux
+    # tab_x[0]=x0
+    # tab_R2_x[0]=R2(x)   
+    # tab_norm2_err_R2[0]=np.abs((R2(x0)-R2_min)) # norme2 de la diff entre R2(x_n) et R2(sol_exact)
     ite=0
-    norm_grad=1
-    while(ite<int(1/epsi) and (sqrt(norm_grad)>epsi)):
+    while(norm2_err>epsi and ite<nmax):
+        tab_x[ite]=x 
+        print("erreur à l'iteration "+str(ite)+" : "+str(norm2_err))
+        #print("beta ite "+str(ite)+" : "+str(x))
+
+        #ON RELAXE
         for i in range(len(x0)):
-            #on construit la fonction partielle par apport à la i-ème composante ainsi que sa derivé
-            dfunc_i=Make_dR2_dbi_pi(dfunc_tab,x,i)
-            ddfunc_i=Make_ddR2_dbi2_pi(ddfunc_tab,x,i)
-            x[i]=Newton_1D(dfunc_i,ddfunc_i,x[i])
+            x[i]=1/2*log(func_relaxation_exact3_exp_beta(x,i+1,quantite)) # on met i+1 car commence à 0 donc X_1 est indexé par 0 et etc
         ite+=1
-        norm_grad=0
-        if(tab_val):
-            tab_x.append(x)
-        for f in dfunc_tab:
-            norm_grad+=(f(x))**2
-    print("La 'norm' du gradient de R2 est de : "+str(norm_grad))
+        norm2_err=np.linalg.norm(np.array(x)-np.array(beta_exact)) # calcul norme 2 de l'erreur entre X à l'étape m et X_exact
+        tab_err.append(norm2_err)
     print("Il a fallu "+str(ite)+" iteration(s)")
     if(tab_val):
-        return(tab_x)
-    return(x)
+        return([tab_x,tab_err,ite]) #renvoie les valeurs de xn, R2(xn), et err=R2(xn)-R2(sol_exact) et le nbr iteration 
+    else:
+        return(x)
+
+def func_relaxation_exact3_exp_beta(beta,j,quantite):
+    """
+        INPUT  :
+                beta=(b1,b2,b3)
+                j=1,2 ou 3 (en fonction de quelle composante on doit minimiser)
+                quantite  =[n0,n3,n2,n1,m1,m2,m3,m0] (trié)
+
+        OUTPUT :
+                Bj/Aj où 
+                    Bj= m0/F+njF+sum_(i=j) mi*F/ai**2
+                    Aj= n0F +mj/F +sum(i!=j) (ni*ai**2)/F
+    """
+    n=len(quantite)
+    nj=quantite[4-j]
+    mj=quantite[3+j]
+    m0=quantite[n-1]
+    n0=quantite[0]
+
+    F=1
+    #CALCUL DE F=prod(i!=j)a_i
+    betasansj=beta[:j-1]+beta[j:]
+    for betaj in betasansj:
+        F=F*exp(betaj)
+
+    # CALCUL DES BJ AJ
+    Bj=m0/F+nj*F
+    Aj=n0*F+mj/F
+
+    for i in range(len(beta)): # i va de 0.. 2 et non de 1...3
+        if((i+1)!=j):
+            Aj=Aj+quantite[4-(i+1)]*F/(exp(beta[i])**2)
+            Bj=Bj+quantite[3+(i+1)]*(exp(beta[i])**2)/F
+    
+    return(Bj/Aj)
+
+########################################################################################
+################# ALGO RELAX EXACTE bj N CLASSIFIEURS ##################################
+########################################################################################
+
+def Relaxation_exact_exp_beta(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=None,tab_val=False):
+    """description
+            Trouve la combinaison lineaire des classifieurs de L_classifieur pour minimiser le risque convexifié
+            avec phi(x)=exp(-x)
+            On utilise un algorithme exacte de relaxation sur les beta_j """
+    def dphi(x):
+        return(-exp(-x))
+    
+    # Construction des outils necessaires à l'algo
+    quantite=quantity_err(L_Classifieur,jeu_donnee)  # on veut les quantité en accord avec la table donc non trié
+    table_Xj=Make_table_verite(len(x0),entiere=True)  # len(x0) est le nbr de classifieur par def et on la veut entiere
+
+    DR2=Make_tab_dR2(dphi,quantite)
+    # Creation  des Tableaux
+    if (not nmax):
+        nmax=int(log(1/epsi))
+    # pour atteindre presicision epsi on a besoin de nmax iterations
+    tab_x=np.zeros([nmax,len(x0)]) # on va entreposer les valeurs de x_n
+    tab_grad=np.zeros(nmax)
+    # Valeur initiale
+    x=x0 
+    ite=0
+    # on initialise la norme du grad avec x0
+    grad=[]
+    for f in DR2:
+        grad.append(f(x))  
+    norm2_grad=np.linalg.norm(np.array(grad)) # calcul norme 2 du gradient en x(ite)
+
+    while(norm2_grad>epsi and ite<nmax):
+        tab_x[ite]=x 
+        tab_grad[ite]=norm2_grad
+        #print("beta ite "+str(ite)+" : "+str(x))
+
+        #ON RELAXE
+        for i in range(len(x0)):
+            x[i]=1/2*log(func_relaxation_exact_exp_beta(x,i+1,quantite,table_Xj)) # on met i+1 car commence à 0 donc X_1 est indexé par 0 et etc
+        ite+=1
+        
+        # on regarde le gradient de R2 en x
+        grad=[]
+        for f in DR2:
+            grad.append(f(x))  
+        norm2_grad=np.linalg.norm(np.array(grad)) # calcul norme 2 du gradient en x(ite)
+        print("norme gradient ite"+str(ite)+" : "+str(norm2_grad))
+    
+    print("Il a fallu "+str(ite)+" iteration(s)")
+    if(tab_val):
+        return([tab_x,tab_grad,ite]) #renvoie les valeurs de xn, R2(xn), et err=R2(xn)-R2(sol_exact) et le nbr iteration 
+    else:
+        return(x)
+
+
+def func_relaxation_exact_exp_beta(beta,j,quantite,table_verite):
+    BetaSansj=beta[:j-1]+beta[j:]
+    signe_bj=table_verite[:,j-1]   # signe_bj stocke les derivés partielles des Xi (rangé comme dans tab_ver) par apport à beta_j
+    TableVerSansj=np.delete(table_verite,j-1,1) # supprime la colonne associé au j ieme classifieurs
+
+    Aj=0
+    Bj=0
+    for i,x in enumerate(signe_bj*(-1)): # *(-1) car phi=exp(-x) et on veut mettre dans Bj les coeff de exp(b_j) et Aj les coeff de exp(-bj)
+        if(x==-1):
+            Bj=Bj+quantite[i]*exp(-np.dot(TableVerSansj[i],BetaSansj)) # SUM(i où -b_j)(n_i*PROD(k!=j)(exp(+- b_k) asssocié à X_i))
+        else :
+            Aj=Aj+quantite[i]*exp(-np.dot(TableVerSansj[i],BetaSansj))
+    return(Bj/Aj)
+
+
+
+
+##################### RELAXATION LOGIT EXACTE AVEC ERREUR SUR X ########################
+
+def Relaxation_exact_logit_3(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=None,tab_val=False):
+    """trouve le minimum de la fonction cout convexifié pour une liste de classsifieur, 
+    un jeu de donnée et les 2 premieres derivés de la fonction calibré pour la classification
+    Boucle while avec une convergence sur les X_j par apport à ceux exactes
+    N'utilise pas Newton dans l'algo de relaxtion mais une solution explicite
+    On resonne avec les X_j au lieu des beta donc x0=2^(nb_classifieur-1)"""
+    
+    # Construction des outils necessaires à l'algo
+    quantite_=quantity_err(L_Classifieur,jeu_donnee)
+    # quantite_=[2,2,3,1,1,2,2,4]
+    quantite=tableau_reorga_3(quantite_)
+    
+    X_exact=sol_exact_logit_3(quantite_,return_X=True)
+    print("sol exact :")
+    print(X_exact)
+    # Creation  des Tableaux
+    if (not nmax):
+        nmax=int(log(1/epsi))
+    # pour atteindre presicision epsi on a besoin de nmax iterations
+    tab_x=np.zeros([nmax,int(len(x0))]) # on va entreposer les valeurs de x_n
+
+    # Valeur initiale
+    x=x0 
+    norm2_err=np.linalg.norm(np.array(x)-np.array(X_exact))
+    tab_err=[norm2_err]
+
+    # #initialisation 1ere val tableaux
+    # tab_x[0]=x0
+    # tab_R2_x[0]=R2(x)   
+    # tab_norm2_err_R2[0]=np.abs((R2(x0)-R2_min)) # norme2 de la diff entre R2(x_n) et R2(sol_exact)
+    ite=0
+    while(norm2_err>epsi and ite<nmax):
+        tab_x[ite]=x 
+        print(norm2_err)
+        for i in range(len(x0)):
+            x[i]=log(func_relaxation_exact_logit(x,i+1,quantite)) # on met i+1 car commence à 0 donc X_1 est indexé par 0 et etc
+        ite+=1
+        norm2_err=np.linalg.norm(np.array(x)-np.array(X_exact)) # calcul norme 2 de l'erreur entre X à l'étape m et X_exact
+        tab_err.append(norm2_err)
+    print("Il a fallu "+str(ite)+" iteration(s)")
+    if(tab_val):
+        return([tab_x,tab_err,ite]) #renvoie les valeurs de xn, R2(xn), et err=R2(xn)-R2(sol_exact) et le nbr iteration 
+    else:
+        return(x)
+
+def func_relaxation_exact_logit(X,j,quantite):
+    """
+        INPUT:
+                X:valeur des (Xi)i>1 à l'etape m
+                j:l'indice du Xj qu'on veut calculer pour l'etape m+1 (donc entre 1 et 3)
+                quantite: quantite deja trié par tableau_reorga_3
+        OUTPUT:
+                aj_m+1 definissant le minimum exact de la fonction quadratique à l'étape m+1 pour la j-eme corrdonné
+    """
+    n=len(quantite)
+    mid=int(n/2) # pour penser à remplacer 4 et 3 par mid et mid-1
+    nj=quantite[4-j]
+    mj=quantite[3+j]
+    m0=quantite[n-1]
+    n0=quantite[0]
+    somme=0
+    
+
+    X_sansXj=X[:j-1]+X[j:] # on enleve Xj dans le tableau des X
+
+    prodsansj=1
+    for x in X_sansXj:
+        prodsansj=prodsansj*exp(x)  
+    
+    term1=(n0-mj+(nj-m0)/prodsansj)/(n0+nj)
+    term2=1/4*((n0-mj+(nj-m0)/prodsansj)/(n0+nj))**2+(m0+mj)/((n0+nj)*prodsansj)
+    somme=-1/2*term1+sqrt(term2)
+    return(somme)
+
+##########################################################################################
+######################### RELAXATION LOGIT EXACTE SUR bj N CLASSIFIEURS ##################
+##########################################################################################
+
+def Relxation_exact_logit_beta(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=None,tab_val=False):
+    """description
+            Trouve la combinaison lineaire des classifieurs de L_classifieur pour minimiser le risque convexifié
+            avec phi(x)=exp(-x)
+            On utilise un algorithme exacte de relaxation sur les beta_j """
+    def dlogit(x):
+        return((-exp(-x)/(1+exp(-x)))/log(2)) #log(1+e^(-x))=ln(1+e^(-x))/ln(2) puis on derive
+    
+    # Construction des outils necessaires à l'algo
+    quantite=quantity_err(L_Classifieur,jeu_donnee)  # on veut les quantité en accord avec la table donc non trié
+    table_Xj=Make_table_verite(len(x0),entiere=True)  # len(x0) est le nbr de classifieur par def et on la veut entiere
+
+    DR2=Make_tab_dR2(dlogit,quantite)
+    # Creation  des Tableaux
+    if (not nmax):
+        nmax=int(log(1/epsi))
+    # pour atteindre presicision epsi on a besoin de nmax iterations
+
+    tab_x=np.zeros([nmax,len(x0)]) # on va entreposer les valeurs de x_n
+    tab_grad=np.zeros(nmax)
+
+    # Valeur initiale
+    x=x0 
+    ite=0
+    # on initialise la norme du grad avec x0
+    grad=[]
+    for f in DR2:
+        grad.append(f(x))  
+    norm2_grad=np.linalg.norm(np.array(grad)) # calcul norme 2 du gradient en x(ite)
+
+    while(norm2_grad>epsi and ite<nmax):
+        tab_x[ite]=x 
+        tab_grad[ite]=norm2_grad
+        #print("beta ite "+str(ite)+" : "+str(x))
+
+        #ON RELAXE
+        for i in range(len(x0)):
+            x[i]=func_relaxation_exact_logit_beta(x,i+1,quantite,table_Xj) # on met i+1 car commence à 0 donc X_1 est indexé par 0 et etc
+        ite+=1
+        
+        # on regarde le gradient de R2 en x
+        grad=[]
+        for f in DR2:
+            grad.append(f(x))  
+        norm2_grad=np.linalg.norm(np.array(grad)) # calcul norme 2 du gradient en x(ite)
+        print("norme gradient ite"+str(ite)+" : "+str(norm2_grad))
+    
+    print("Il a fallu "+str(ite)+" iteration(s)")
+    if(tab_val):
+        return([tab_x,tab_grad,ite]) #renvoie les valeurs de xn, R2(xn), et err=R2(xn)-R2(sol_exact) et le nbr iteration 
+    else:
+        return(x)
+
+
+def func_relaxation_exact_logit_beta(beta,j,quantite,table_verite):
+    BetaSansj=beta[:j-1]+beta[j:]
+    signe_bj=table_verite[:,j-1]   # signe_bj stocke les derivés partielles des Xi (rangé comme dans tab_ver) par apport à beta_j
+    TableVerSansj=np.delete(table_verite,j-1,1) # supprime la colonne associé au j ieme classifieurs
+    def frac_rationelle_aj(ap):
+        Aj=0
+        Bj=0
+        for i,x in enumerate(signe_bj):
+            exp_Xi_Sansbeta_j=exp(-np.dot(TableVerSansj[i],BetaSansj))
+            if(x==+1):
+                Bj=Bj+quantite[i]*(exp_Xi_Sansbeta_j)/(ap+exp_Xi_Sansbeta_j)
+            else:
+                Aj=Aj+quantite[i]*ap*exp_Xi_Sansbeta_j/(1+ap*exp_Xi_Sansbeta_j)
+        return(Bj-Aj)
+    ap=dichotomie_1D(frac_rationelle_aj,0,10000)[0]
+    betap=log(ap)
+    return(betap)
+
+
+
 
 ######################################################
 ############## CLASSIFIEUR RESULTANT #################
@@ -605,21 +950,10 @@ def Classifieur_resultant(Beta,Classifieur):
         return(np.sign(np.dot(temp,Beta)))
     return C
 
-############## Via liste de CLassifieurs [f(x),..] ###############
-# PAS FINI
-def relaxation_exp(jeu_donnee:np.ndarray,L:list,x0:list):
-    def phi(x):
-        return(exp(-x))
-    def dphi(x):
-        return(-exp(-x))
-    
-    
-    beta_opti=Relaxation_Newton1D(dphi,phi,L,jeu_donnee,x0)
-    return(beta_opti)
 
 
 ######################################################################
-#################  CALCUL SOLUTION EXACT VIA T0  #####################
+#################  CALCUL SOLUTION EXACT POUR EXP VIA T0 CAS 3 CLASSIFIEURS #####################
 
 def dichotomie_1D(func,a,b,nmax=1000,epsi=10**(-10)):
     #methode de dichotomie pour la recherche d'une racine d une fonction fonc
@@ -645,14 +979,13 @@ def dichotomie_1D(func,a,b,nmax=1000,epsi=10**(-10)):
 
 def Make_L(quantite):
     """/!\ fonctionne seulement dans le cas 3 classifieurs dont l'existence et l'unicité d'un min a été verifié au préalable.
-    INPUT : quantite non trié
+    INPUT : quantite trié [n0,n3,n2,n1,m1,m2,m3,m0]
     OUTPUT : fonction L dont il faudra trouver son 'unique' racine (T0)
     /!\On n'utilise pas cette fonction si un unique couple mj,nj est nul car on a pa besoin de créer L on connait deja les solutions
     """
     # cas n0 m0 =0 non traité
     n=len(quantite)
     mid_q=int(n/2)
-    
     def L(T0):
         prod=T0/2+sqrt((T0/2)**2+quantite[n-1]*quantite[0])
         b=quantite[n-1] #b=m[0]
@@ -660,7 +993,6 @@ def Make_L(quantite):
             if (quantite[i] != 0 and quantite[n-i-1] !=0 ): # cas couple non nul
                 b=b*quantite[i]                             # b= n[1]n[2]n[3]m[0]
                 prod=prod*(T0/2+sqrt((T0/2)**2+quantite[n-i-1]*quantite[i])) #utilise formule sur njaj=machin en T0
-            
             elif(quantite[i] == 0 and quantite[n-i-1] !=0): # Cas nj nul seulement
                 b=b/quantite[n-i-1]                         #b=m[0]n[k]n[l]/m[j] si nj=0 ,nk*nl !=0
                 prod=prod/T0
@@ -697,17 +1029,80 @@ def find_sol_exact_3(quantite_,return_X=False):
     # On calcule les Xj via les a_j car a_j=exp(X_j)
     # print("A :")
     # print(A)
-    X=np.log(A)
+    X=np.log(A)  # on met un moins car dans le cours la resolutions avec les nj à était faite pour mes -Xj or on veut les Xj
     # print("X:")
     # print(X)
     beta[2]=(X[2]+X[3])/2 # on interverti les roles de b_0 et b_2 car X[1] est en faite X[3] et inversement
     beta[1]=(X[1]+X[3])/2
     beta[0]=(X[1]+X[2])/2
-
-    if(return_X):   
+    if(return_X):  
         tmp=X[1]
         X[1]=X[3]
         X[3]=tmp
+        return(X[1:]) # retourne seulement X1 X2 X3
+    return(beta)
+
+#########################################################
+############## SOLUTION EXACT LOGIT ####################
+#########################################################
+
+def Make_L_logit(quantite):
+    """INPUT: quantite organisé n_0,n_m,nm-1,...,n_1,m_1,m_2,....,m_m,m_0
+                                cas 3 classifieurs [n0,n3,n2,n1,m1,m2,m3,m0]"""
+    n=len(quantite)
+    mid=int(n/2)
+    def L(T0):
+        prodm0=(quantite[n-1]+T0) #(m0+T)
+        prodn0=(quantite[0]-T0)   #(n0-T)
+        for i in range(1,mid):
+            prodn0=prodn0*(quantite[n-i-1]-T0) #(m1-T)(m2-T)(m3-T)(n0-T)
+            prodm0=prodm0*(quantite[i]+T0)     #(n1+T)(n2+T)(n3+T)(m0+T)
+        return(prodm0-prodn0)                  #(n1+T)(n2+T)(n3+T)(m0+T)-(m1-T)(m2-T)(m3-T)(n0-T)
+    return(L)
+##### Fonction trouve el famoso T0
+
+def Trouve_T0_logit(quantite):
+    """
+        INPUT: quantite organisé [n0,n3,n2,n1,m1,m2,m3,m0]"""
+    L=Make_L_logit(quantite)
+    # Find a et b tq L(a)*L(b)<0
+    a=1
+    b=2
+    while(L(a)*L(b)>0):     # si L n'a pas de racine dans [a,b] on augmente les bornes jusqu'a trouver celui qui la contient
+        a-=100
+        b+=100
+        # print("a: "+str(a))
+        # print("b:"+str(b))
+    # Trouvons T0 via dichotomie
+    T0=dichotomie_1D(L,a,b)[0]
+    print("T0 :"+str(T0))
+    return(T0)
+
+def sol_exact_logit_3(quantite_,return_X=False):
+    """prend en entrée les quantité non réorganisé et renvoie le beta optimale pour la fonction logit avec 3 classifieurs"""
+    n=len(quantite_)
+    mid=int(n/2)
+    A=[0,0,0,0]
+    X=[0,0,0,0]
+    beta=[0,0,0]
+    quantite=tableau_reorga_3(quantite_)  # quantite =[n0,n3,n2,n1,m1,m2,m3,m0] (cas 3 classifieurs)
+    T0=Trouve_T0_logit(quantite)
+    #calcul des exp(X_j)=Aj
+    A[0]=(quantite[n-1]+T0)/(quantite[0]-T0) # a0=(m0+T0)/(n0-T0)
+    for i in range(1,len(A)):
+        A[i]=(quantite[mid-1+i]-T0)/(quantite[mid-i]+T0) #aj =(mj-T0)/(nj+T0)
+    #calcul des Xj (on regarde si on peut passer au log car on connait pas le signe de m-T0/n+T0 a priori suspicion de tt le temps positif)
+    try:
+        X=np.log(A)
+        # print("X[0] : "+str(X[0]))
+    except:
+        print("L'un des Aj est nul ou negatif :")
+        print(A)
+        return(False)
+    beta[0]=(X[2]+X[3])/2 
+    beta[1]=(X[1]+X[3])/2
+    beta[2]=(X[1]+X[2])/2
+    if(return_X):   
         return(X[1:]) # retourne seulement X1 X2 X3
     return(beta)
 
@@ -728,3 +1123,106 @@ def Relaxation1D_exp_tab(jeu_donnee,Classifieur,epsi=10**(-6)):
     sol_exact=find_sol_exact_3(quantite)
 
     return()
+
+
+#######################################################################
+###### Permet de passer des X au beta ################################
+#######################################################################
+def X_to_beta(X):
+    beta=[0,0,0]
+    beta[0]=(X[1]+X[2])/2 
+    beta[1]=(X[0]+X[2])/2
+    beta[2]=(X[0]+X[1])/2
+    return(beta)
+
+
+
+
+
+#########################################################################
+##################################### ADABOOST ##########################
+#########################################################################
+
+def ADABOOST(jeu_donnee,L_classifieur):
+    """description
+        INPUT:
+                jeu_donnee
+                L_classifieur:liste de classifieurs
+                M: entier (nombre d'ietration dans l'algorithme)
+        
+        OUTPUT:
+                vecteur de poid pour combinaison des classifieurs minimisant la fonction risque
+    """
+    
+    n=len(jeu_donnee)    # nombre de points
+    m=len(L_classifieur) # nombre de classsifieurs
+
+    #initialisation
+    poids=np.ones(n)/n               #w_i^(0)
+    alpha_m=np.zeros(m)              #\alpha_m
+    indice_m=np.zeros(m)
+    e_m=0                            #\epsilon_m
+
+    for i in range(m):
+        outil=F_cout_Ada(L_classifieur,jeu_donnee,poids)         # stock le cout pondéré et le resultat de bonne mauvaise classsification
+        Liste_cout_min=outil[0]                                                # couts du classsifieurs minimisant le cout pondéré à l'étape i
+        res_class_min=outil[1]                                                # resultat des bonnes (0) et mauvaise classification (1) du classifieur minimisant le cout pondéré
+        indice_m[i]=outil[2]
+        e_m=Liste_cout_min/np.sum(poids)
+        alpha_m[i]=log((1-e_m)/e_m)
+        poids=poids*np.exp(alpha_m[i]*res_class_min)                       #mise a jour des poids en fonction des mauvaise classification du classifieur minimisant le cout pondéré
+    
+    return(alpha_m,indice_m)
+
+def F_cout_Ada(L_classifieur,jeu_donnee,poids):
+    """"
+        INPUT :
+                L_classifieur : liste de classifieurs faibles
+                jeu_donnee    : jeu de donnée sous la forme [[x1,etiquette],[x2, etiquette],....]
+                poids         : poids donnée pour chaque point du jeu de donnée
+        OUTPUT :
+                cout_min,res_class_min              si Relax=False    
+        """
+
+    n=len(jeu_donnee)         # nombre de points
+    dim=len(jeu_donnee[0])-1  # dimension R^dim de travaille (pour l'instant R^2)
+    m=len(L_classifieur)      # nombre de classsifieurs
+
+    # separation etiquette et point du jeu de donnée
+    x=jeu_donnee[:,:dim]
+    etiquette=jeu_donnee[:,dim]
+    indice_min=0
+    res_classification=np.zeros([m,n])
+    Liste_cout=np.zeros(m)
+    for j in range(m):
+        res_classification[j]=(1-etiquette*L_classifieur[j](x[:,0],x[:,1]))/2    # 1 si le point est mal classé et 0 sinon (par le classifieur j)
+        Liste_cout[j]=np.sum(res_classification[j]*poids)                        # on somme les mauvaise classsification pondéré par les poids pour chaque point
+
+        if(Liste_cout[j]<Liste_cout[indice_min]):                 
+            indice_min=j                                          # on recupere dans indice_min l'indice du classifieur minimisant le cout pondéré        
+
+    return(Liste_cout[indice_min],res_classification[indice_min],indice_min)    # on renvoie le cout pondéré et l'ensemble des (0/1) pour l'indice minimisant le cout pondéré
+
+
+
+def RELAXATION_BOOST(jeu_donnee,L_classifieur):
+    n=len(jeu_donnee)    # nombre de points
+    m=len(L_classifieur) # nombre de classsifieurs
+    dim=len(jeu_donnee[0])-1  # dimension R^dim de travaille (pour l'instant R^2)
+
+    x=jeu_donnee[:,:dim]
+    etiquette=jeu_donnee[:,dim]
+
+    #initialisation
+    poids=np.ones([m,n])/n           #w_i^(0)
+    alpha_m=np.zeros([m,m])              #\alpha_m
+    e_m=0                            #\epsilon_m
+
+    for k in range(m):
+        for i in range(m):
+            res_class=(1-etiquette*L_classifieur[i](x[:,0],x[:,1]))/2
+            e_m=np.sum(res_class*poids)/np.sum(poids)
+            alpha_m[k,i]=log((1-e_m)/e_m)                              #calcul alpha pour le i-eme classifieur à l'iteration k
+            poids=poids*np.exp(alpha_m[k,i]*res_class)                 #mise à jour des poids
+            
+    return(alpha_m)

@@ -1,13 +1,14 @@
 from math import log
 import numpy as np
 
-def Make_table_verite(n):
+def Make_table_verite(n,entiere=False):
     """creation de la table de verité mais pour les -X_j j in J"""
     form='0'+str(n)+'b'
     table_verite=[list(format(x,form)) for x in range(2**(n-1))]
     # conversion de chaque elements en int
-    table_verite=np.array([[-1 if x=='0' else int(x)  for x in value] for value in table_verite]) 
-    #table_verite=np.concatenate((table_verite,table_verite[::-1]*(-1)),axis=0)
+    table_verite=np.array([[-1 if x=='0' else int(x)  for x in value] for value in table_verite])
+    if(entiere):
+        table_verite=np.concatenate((table_verite,table_verite[::-1]*(-1)),axis=0)
     return(table_verite)
 
 def print_quantity(quantite_):
