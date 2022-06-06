@@ -1,7 +1,7 @@
-import enum
+
 import matplotlib.pyplot as plt
 import random as rd
-from math import sqrt,exp
+from math import sqrt,exp,log,log10
 from print import *
 #print import log et np mais aussi les fonctions tel que Make_table et les fonctions de print et de reorganisation de tableau
 
@@ -1143,7 +1143,7 @@ def X_to_beta(X):
 ##################################### ADABOOST ##########################
 #########################################################################
 
-def ADABOOST(jeu_donnee,L_classifieur):
+def ADABOOST(jeu_donnee,L_classifieur,M=None):
     """description
         INPUT:
                 jeu_donnee
@@ -1156,22 +1156,31 @@ def ADABOOST(jeu_donnee,L_classifieur):
     
     n=len(jeu_donnee)    # nombre de points
     m=len(L_classifieur) # nombre de classsifieurs
+    dim=len(jeu_donnee[0])-1  # dimension R^dim de travaille (pour l'instant R^2)
+
+    x=jeu_donnee[:,:dim]
+    etiquette=jeu_donnee[:,dim]
+
+    if(M==None):
+        M=m
 
     #initialisation
     poids=np.ones(n)/n               #w_i^(0)
-    alpha_m=np.zeros(m)              #\alpha_m
-    indice_m=np.zeros(m)
+    alpha_m=np.zeros(M)              #\alpha_m
+    indice_m=np.zeros(M)
     e_m=0                            #\epsilon_m
 
-    for i in range(m):
+    for i in range(M):
         outil=F_cout_Ada(L_classifieur,jeu_donnee,poids)         # stock le cout pondéré et le resultat de bonne mauvaise classsification
         Liste_cout_min=outil[0]                                                # couts du classsifieurs minimisant le cout pondéré à l'étape i
         res_class_min=outil[1]                                                # resultat des bonnes (0) et mauvaise classification (1) du classifieur minimisant le cout pondéré
-        indice_m[i]=outil[2]
+        res_mod=(1-2*res_class_min)
+        indice_m[i]=int(outil[2])
         e_m=Liste_cout_min/np.sum(poids)
-        alpha_m[i]=log((1-e_m)/e_m)
-        poids=poids*np.exp(alpha_m[i]*res_class_min)                       #mise a jour des poids en fonction des mauvaise classification du classifieur minimisant le cout pondéré
-    
+        alpha_m[i]=log((1-e_m)/e_m)/2
+        poids=poids*np.exp(-alpha_m[i]*res_mod)                       #mise a jour des poids en fonction des mauvaise classification du classifieur minimisant le cout pondéré
+        poids=poids/np.sum(poids)                                 # normalisation des poids  pour obtenir une distribution
+
     return(alpha_m,indice_m)
 
 def F_cout_Ada(L_classifieur,jeu_donnee,poids):
@@ -1205,7 +1214,7 @@ def F_cout_Ada(L_classifieur,jeu_donnee,poids):
 
 
 
-def RELAXATION_BOOST(jeu_donnee,L_classifieur):
+def RELAXATION_BOOST(jeu_donnee,L_classifieur,M):
     n=len(jeu_donnee)    # nombre de points
     m=len(L_classifieur) # nombre de classsifieurs
     dim=len(jeu_donnee[0])-1  # dimension R^dim de travaille (pour l'instant R^2)
@@ -1214,15 +1223,17 @@ def RELAXATION_BOOST(jeu_donnee,L_classifieur):
     etiquette=jeu_donnee[:,dim]
 
     #initialisation
-    poids=np.ones([m,n])/n           #w_i^(0)
-    alpha_m=np.zeros([m,m])              #\alpha_m
-    e_m=0                            #\epsilon_m
+    poids=np.ones(n)/n                   #w_i^(0)
+    alpha_m=np.zeros([M,m])              #\alpha_m
+    e_m=0                                #\epsilon_m
 
-    for k in range(m):
+    for k in range(M):
         for i in range(m):
-            res_class=(1-etiquette*L_classifieur[i](x[:,0],x[:,1]))/2
+            pred=L_classifieur[i](x[:,0],x[:,1])                   # classification hypothetique du classifieur i (-1 ou 1 en fonciton de la prediction)
+            res_class=(1-etiquette*pred)/2                         # contient 1 pour les points mal classé et 0 pour ceux bien classé
             e_m=np.sum(res_class*poids)/np.sum(poids)
-            alpha_m[k,i]=log((1-e_m)/e_m)                              #calcul alpha pour le i-eme classifieur à l'iteration k
-            poids=poids*np.exp(alpha_m[k,i]*res_class)                 #mise à jour des poids
+            alpha_m[k,i]=log((1-e_m)/e_m)/2                                #calcul alpha pour le i-eme classifieur à l'iteration k
+            poids=poids*np.exp(-alpha_m[k,i]*(pred*etiquette))                   #mise à jour des poids
+            poids=poids/np.sum(poids)                                    # normalisation des poids pour obtenir une distribution
             
     return(alpha_m)
