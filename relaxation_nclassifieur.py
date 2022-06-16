@@ -9,6 +9,28 @@ from print import *
 ############## FONCTION CREATION JEU DONNEES #########################
 ######################################################################
 
+# def Make_jeu_donnee(L,n):
+#     """Liste est une liste de la forme : [[mu1 Cov1],[mu2 cov2],...]
+#     et n est le nombre de point de chaque cluster que l'on veut simuler
+#     Return un tableau n*len(L) avec pour chaque ligne, les coordonnées du point
+#     et son appartenance au cluster (cas à 2 cluster :+1 ou -1)
+#     /!\ Fonctionne que pour 2 cluster (Pb pour creation de b)"""
+#     Liste_point=[]
+#     x=[]
+#     y=[]
+#     for i in range(len(L)):
+#         Liste_point.append(np.random.multivariate_normal(L[i][0], L[i][1], n).T)
+#         x=np.hstack((x,Liste_point[i][0])) # on concatene les abscisse des clust 1 et 3 
+#         y=np.hstack((y,Liste_point[i][1])) # pareil mais les ordonnées
+#     jeu_donnee=np.vstack((x,y)).T# on obtient le tableau (x,y)
+#     #on insere leur identité (quel cluster ils sont) res: tableau (x,y,id)
+#     b=np.ones(np.shape(jeu_donnee)[0])
+#     b[:n]=b[:n]*(-1)
+#     jeu_donnee=np.insert(jeu_donnee,len(jeu_donnee[1]),b,axis=1) 
+#     return(jeu_donnee)
+
+
+# NEW VERSION .... PEUT GERER R^n
 def Make_jeu_donnee(L,n):
     """Liste est une liste de la forme : [[mu1 Cov1],[mu2 cov2],...]
     et n est le nombre de point de chaque cluster que l'on veut simuler
@@ -16,18 +38,17 @@ def Make_jeu_donnee(L,n):
     et son appartenance au cluster (cas à 2 cluster :+1 ou -1)
     /!\ Fonctionne que pour 2 cluster (Pb pour creation de b)"""
     Liste_point=[]
-    x=[]
-    y=[]
-    for i in range(len(L)):
-        Liste_point.append(np.random.multivariate_normal(L[i][0], L[i][1], n).T)
-        x=np.hstack((x,Liste_point[i][0])) # on concatene les abscisse des clust 1 et 3 
-        y=np.hstack((y,Liste_point[i][1])) # pareil mais les ordonnées
-    jeu_donnee=np.vstack((x,y)).T# on obtient le tableau (x,y)
-    #on insere leur identité (quel cluster ils sont) res: tableau (x,y,id)
+    jeu_donnee=np.random.multivariate_normal(L[0][0], L[0][1], n)        # on initialise avec le premier cluster pour donner la bonne shape à jeu_donnee
+    for i in range(1,len(L)):
+        Liste_point=np.random.multivariate_normal(L[i][0], L[i][1], n)
+        jeu_donnee=np.vstack((jeu_donnee,Liste_point))
     b=np.ones(np.shape(jeu_donnee)[0])
     b[:n]=b[:n]*(-1)
     jeu_donnee=np.insert(jeu_donnee,len(jeu_donnee[1]),b,axis=1) 
     return(jeu_donnee)
+
+
+
 
 ############# FONCTION TROUVE BOITE QUI CONTIENT LE JEU DE DONNEE########
 def find_boite(jeu_donnee:np.ndarray):
@@ -70,8 +91,9 @@ def quantity(Classifieur,jeu_donnee):
 def quantity_err(Classifieur,jeu_donnee,tab_err=False):
     '''prend une liste de Classifieur(sous la forme f(x)) et un jeu de donnee en entrée pour renvoyer les quantité n0,n1,...,m1,m0 associé
     à la Table de verité, possibilité d'avoir les tx d'erreur [0,1] de chaque classifieurs si tab_err=True'''
-    n=len(Classifieur)
-    quantites=np.zeros(2**n) 
+    m=len(Classifieur)
+    dim=len(jeu_donnee[0])-1
+    quantites=np.zeros(2**m) 
     table_0_1=np.zeros([len(jeu_donnee),0]) # Va contenir la configuration de classification pour tt les points du jeu donne
     
     #Err pour savoir si ils sont faibles ou non.
@@ -81,21 +103,45 @@ def quantity_err(Classifieur,jeu_donnee,tab_err=False):
     for f in Classifieur:
         #on regarde la ou le classifieur i dit -1 si faux, 1 si vrai puis on utilise la transfo x->(x+1)/2 
         #pour transformer -1 et 1 en 0 et 1 respectivement
-        resClassifieur_i=(f(jeu_donnee[:,0],jeu_donnee[:,1])*jeu_donnee[:,2]+1)/2
+        resClassifieur_i=(f(jeu_donnee[:,:dim])*jeu_donnee[:,dim]+1)/2
         table_0_1=np.insert(table_0_1,i,resClassifieur_i,axis=1)
         i+=1
         Err.append(1-np.sum(resClassifieur_i)/len(jeu_donnee))
     # res va associé au ieme point du jeu de donnée sa configuration de Classification
     #pensez au flip car on veut [8,4,2,1] et non [1,2,4,8]
-    res=np.dot(table_0_1,2**np.flip(np.arange(n)))
+    res=np.dot(table_0_1,2**np.flip(np.arange(m)))
     # Maintenant on parcours tt les points pour savoir combien de points il y a pour chaque configuration de Classifieur
     for x in res:
         quantites[int(x)]+=1
+    
     if tab_err:
         return([quantites,Err])
     else:
         return(quantites)
 
+
+def quantity_config_et_quant(Classifieur,jeu_donnee,tab_err=False):
+    '''prend une liste de Classifieur(sous la forme f(x)) et un jeu de donnee en entrée pour renvoyer les quantité n0,n1,...,m1,m0 associé
+    à la Table de verité, possibilité d'avoir les tx d'erreur [0,1] de chaque classifieurs si tab_err=True'''
+    m=len(Classifieur)
+    dim=len(jeu_donnee[0])-1 
+    table_0_1=np.zeros([len(jeu_donnee),0]) # Va contenir la configuration de classification pour tt les points du jeu donne
+    quantites=np.zeros(2**m) 
+
+    i=0
+    for f in Classifieur:
+        #on regarde la ou le classifieur i dit -1 si faux, 1 si vrai puis on utilise la transfo x->(x+1)/2 
+        #pour transformer -1 et 1 en 0 et 1 respectivement
+        resClassifieur_i=(f(jeu_donnee[:,:dim])*jeu_donnee[:,dim]+1)/2
+        table_0_1=np.insert(table_0_1,i,resClassifieur_i,axis=1)
+        i+=1
+    
+    res=np.dot(table_0_1,2**np.flip(np.arange(m)))
+    # Maintenant on parcours tt les points pour savoir combien de points il y a pour chaque configuration de Classifieur
+    for x in res:
+        quantites[int(x)]+=1
+    # res va associé au ieme point du jeu de donnée sa configuration de Classification
+    return([table_0_1,quantites])
 
 ######################################################################
 ##### EXISTENCE, UNICITE DU MINIMUM ET FAIBLESSE DES CLASSIFIEURS ####
@@ -115,7 +161,7 @@ def Existence_Unicite(quantite,nb_class):
     return False
 
 def faible_and_exi_uni(L_Classifieur,S):
-    """L_Classifieur: list des foncitons de classification et S: jeu de donnée
+    """L_Classifieur: list des fonctions de classification et S: jeu de donnée
     Return True si il y a  unique minimum, False sinon"""
     nb_classifieur=len(L_Classifieur)
     outil=quantity_err(L_Classifieur,S,True)
@@ -128,58 +174,7 @@ def faible_and_exi_uni(L_Classifieur,S):
         #print("Classifieurs non faibles")
         return(False)
 
-##############################################################################
-################# CREATION CLASSIFIEUR FAIBLES GOOD ##########################
-##############################################################################
 
-# Creer un seul classifieur hasardeux
-def Make_1classifieur_Rn(jeu_donnee:np.ndarray,dim:int):
-    boite=find_boite(jeu_donnee)         # on sait ou sont les donnees
-                                         # On tire n points dans cette boite tq la matrice definie est inversible
-    min=boite[0][:]                      # vecteur des minimum sur es composantes
-    ecart=boite[:][1]-boite[:][0]        # vecteur ecart sur tte les composantes
-    A=np.zeros([dim,dim])
-    while(np.linalg.det(A)==0):
-        I=np.random.random([dim,dim])
-        A=I*ecart-min                   # on a ainsi nos n point rangé sur chaque ligne de la matrice
-        second_membre=A[:,(dim-1)]      # on recupere les xn pour ecrire sous la forme y=ax+b au lieu de ay+bx+c=0
-        A[:,(dim-1)]=1                  # [:,dim-1] va chercher la dernier colonne de A la ou sont les dernieres coordonnés des points 
-    # On doit resoudre le systeme Ax=y pour trouver les coeff de notre hyperplan 
-    M=np.linalg.inv(A)
-    sol=np.dot(M,second_membre)
-    L=sol[:dim-2]
-    b=sol[dim-1]
-    def G(x,L=L,b=b):
-        # Vectorisé, si tableau de point on retrouve a la fin la liste des resultats
-        return(np.sign(x[dim-1]-(np.dot(x[:(dim-2)],L)+b)))
-    return G
-
-# creer n classifieurs hasardeux sous la forme [G1(x),G2(x),...]
-def Make_nclassifieurs_Rn(nb:int,jeu_donnee:np.ndarray):
-    dim=int(len(jeu_donnee[0])-1)    # si on enleve l'appartenance au cluster, on retrouve le vecteur position
-    Classifieur=[]
-    i=1
-    while(i<nb):
-        G=Make_1classifieur_Rn(jeu_donnee,dim)
-        Classifieur.append(G)
-        i=i+1
-    return Classifieur
-
-# On creer des classifieurs verifiant les proprietés voulues
-def Make_goods_nclassifieurs_weak_Rn(nb_classifieur:int,jeu_donnee:np.ndarray,cadran=[]):
-    """"Creer nb_classifieur dans une list qui verifie l'hypothése de faiblesse et le théoreme
-    pour obtenir un minimum
-    cadran est optionnel mais permet de donner la boite ou se trouve l'etude afin de diminuer grandement
-    le temps de recherche des classifieurs"""
-    Classifieurs=[]
-    Test=False
-    while(not(Test)):
-        #On refait des nouveaux claassifieurs
-        #on regarde si ils sont faibles et si on va voir existence,uni du min de R2
-        Classifieurs=Make_nclassifieurs_Rn(nb_classifieur,jeu_donnee)
-        Test=faible_and_exi_uni(Classifieurs,jeu_donnee)
-
-    return Classifieurs
 ##########################################################
 ######### CREATION CLASSIFIEUR VIA MEDIATRICE ############
 ##########################################################
@@ -223,6 +218,16 @@ def Make_classifieur_faible_med(n,jeu_donnee):
     return(Classifieur)
 
 def Make_good_classifieur_med(nb_class,S,ite_max=1000):
+    """Description
+            INPUT :
+                    n_class: nombre de classifieur faibles voulu
+                    S: jeu de donnée de la forme [[x1,y1],[x2,y2],...] ou x_i appartient à R^2 et y_i est la classe de x_i
+                    ite_max=1000 : nomnbre max d'iteration si on trouve pas une liste de classifieur verifiant l'unicité du min
+            OUTPUT :
+                    Si pas trouvé de classifieur en ite_max iteration renvoie False et print Pas de bon classifieur
+                    Sinon renvoie la liste des classifieurs et des quantites associé
+    """
+
     for i in range(ite_max):
         # clacul de nb_class classifieurs faibles aléatoires
         Classifieur=Make_classifieur_faible_med(nb_class,S)
@@ -238,6 +243,79 @@ def Make_good_classifieur_med(nb_class,S,ite_max=1000):
     return(False)
 
 
+## CAS R^d
+def find_plan_median(A,B):
+    """Description
+                INPUT :
+                        A,B : deux points de R^n distinct
+
+                OUTPUT :
+                        liste des coefficients du plan sous la forme [vec_normal,d]
+                        qui definie l'hyperplan de la maniere suivante :
+                        x \in H si <vec_normal,x>=d
+    """
+    M=(A+B)/2
+    MB=B-M
+    vec_normal=MB
+    d=np.dot(vec_normal,M)  # M \in H donc permet de trouver d
+    return([vec_normal,d])
+
+def Make_classifieur_faible_med_Rn(m,jeu_donnee):
+    """description
+                    INPUT :
+                            m : nombre de classifieurs voulu
+                            jeu_donne : sous la forme [[x_i,y_i]...] où x_i \in R^n et y_i \in {-1,1}
+                    OUTPUT :
+                            
+    """
+    dim=len(jeu_donnee[0])-1    # recuperer la dimension de R^dim
+    Classifieur=[]  # on vas tcoker le vec_normal et d pour les m classifieurs
+    #nb_point=len(jeu_donnee)
+    nclust1=int(np.sum((jeu_donnee[:,dim]+1)/2))  #/!\ cas 2 custers
+    for i in range(m):
+        err=1
+        while(err>0.5):
+            indice=rd.randrange(nclust1)
+            indice2=rd.randrange(nclust1,len(jeu_donnee)) # va chercher pont du second clust
+            #print(str(indice)+"..."+str(indice2))
+            A=jeu_donnee[indice,:dim]   # point clust 1
+            B=jeu_donnee[indice2,:dim]  # point clust 2
+            Class_hasard=find_plan_median(A,B)              # tire un classifieur au hasard on regarde si il est bon et aprés on l'ajoute à la liste
+            vec_normal=Class_hasard[0]
+            #print(vec_normal)
+            d=Class_hasard[1]
+            bonne_prediction=np.sum((np.sign(np.dot(jeu_donnee[:,:dim],vec_normal)-d)*jeu_donnee[:,dim]+1)/2)   # hyperplan verifie ax+by+cz+...=d donc en dessous sigifie inf à d et au dessus sup à d
+            err=1-bonne_prediction/len(jeu_donnee)
+            #print(".."+str(err)+"..")
+        Classifieur.append(Class_hasard)
+    return(Classifieur)
+
+def Make_good_classifieur_medRn(nb_class,S,ite_max=1000):
+    """Description
+            INPUT :
+                    n_class: nombre de classifieur faibles voulu
+                    S: jeu de donnée de la forme [[x1,y1],[x2,y2],...] ou x_i appartient à R^n et y_i est la classe de x_i
+                    ite_max=1000 : nomnbre max d'iteration si on trouve pas une liste de classifieur verifiant l'unicité du min
+            OUTPUT :
+                    Si pas trouvé de classifieur en ite_max iteration renvoie False et print Pas de bon classifieur
+                    Sinon renvoie la liste des classifieurs et des quantites associé
+    """
+
+    for i in range(ite_max):
+        # clacul de nb_class classifieurs faibles aléatoires
+        Classifieurvec=Make_classifieur_faible_med_Rn(nb_class,S)
+        Classifieur=Classifieur_ab_to_vec_foncRn(Classifieurvec)
+        #calcul des quantités
+        quantite=quantity_err(Classifieur,S)
+        
+        # Test d'hypothese sur les classsifieurs
+        if(Existence_Unicite(quantite,nb_class)): # les Classifieurs verifient les conditions d'unicité et d'existence
+            return([Classifieur,quantite])
+    
+    # On a pas trouvé de CLassifieur permettant l'unicité et l'existence en ite_max iteration....
+    print("Pas de bon classifieur")
+    return(False)
+
 ###################################################################################
 #CONVERSION TABLEAUX DE CLASSIFIEUR [[a,b],...] EN LISTE DE CLASSIFIEUR [f(x),..] #
 ###################################################################################
@@ -251,6 +329,24 @@ def Classifieur_ab_to_vec_fonc(Classifieur):
         def classifieur(x1,y,x=x):
             return(np.sign(y-(x1*x[0]+x[1])))
         L.append(classifieur)
+    return(L)
+
+# CAS R^n
+
+def Make_hyperplan(M,d):
+	def hyperplan(x,vec_normal=M,d=d):
+		return(np.sign(np.dot(x,vec_normal)-d))
+	return(hyperplan)
+
+def Classifieur_ab_to_vec_foncRn(Classifieur):
+    """Description
+    Classifieur: tableau des [vec_normal,d] des différents classifieurs,
+    Return Liste de Classifieur sous la forme [f(x),...]"""
+    L=[]
+    for Class in Classifieur:
+        def hyperplan(x,vec_normal=Class[0],d=Class[1]):
+            return(np.sign(np.dot(x,vec_normal)-d))
+        L.append(hyperplan)
     return(L)
 
 ##################################################################################
@@ -302,7 +398,7 @@ def Make_fonction_cout_2(phi,jeu_donnee,L_Classifieur):
                 C=Make_C_etha(phi,eta)
                 somme+=(n[i]+m[mid-i-1])*C(-np.dot(beta,table[i]))
                 # Attention, C_eta(-aXj), eta=m/(n+m) est pareil que C_eta(aXj), eta=n/(n+m)
-        return(somme/len(jeu_donnee))
+        return(somme/np.sum(quantite))
     return(R2)
 
 ###############################################################################
@@ -395,7 +491,7 @@ def Make_Jacobien(ddphi,quantite):
                 Jacobien : taille (1*nbr_classifieur) qui contient les dérivés secondes partielles dans une liste
                             Jacobien[i+j-2]=d^2 R2/db_i*db_j"""
 
-    taille_jeu_donne=np.sum(quantite)
+    nb_donnee=np.sum(quantite)
     mid=int(len(quantite)/2)
     n=quantite[:mid]
     m=quantite[mid:]
@@ -410,12 +506,12 @@ def Make_Jacobien(ddphi,quantite):
                     if ((n[k]+m[mid-k-1]) == 0):
                         somme+=0
                     else:
-                        eta=m[mid-k-1]/(n[i]+m[mid-k-1])
+                        eta=m[mid-k-1]/(n[k]+m[mid-k-1])
                         ddC=Make_ddC_etha(ddphi,eta)
                         somme+=(n[k]+m[mid-k-1])*ddC(-np.dot(beta,table[k]))*(-table[k][i])*(-table[k][j])
                         #-np.dot(beta,table[k]) =X_k
                         #(-table[k][i])*(-table[k][j]) = d^2X_k/db_i*db_j
-                return(somme/taille_jeu_donne)
+                return(somme/nb_donnee)
             Jacobien.append(func)
     return(Jacobien)
 
@@ -427,7 +523,7 @@ def eval_Jacobien(Jac,x):
         OUTPUT :
                 Jacobien_val : tableau n*n de valeur du jacobien évalué en x"""
     n=len(x)               
-    Jacobien=np.resize(Jac,(3,3))
+    Jacobien=np.resize(Jac,(n,n))
     Jacobien_val=np.zeros([n,n])
     for i in range(n):
         for j in range(n):
@@ -751,7 +847,8 @@ def Relaxation_exact_exp_beta(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=Non
         for f in DR2:
             grad.append(f(x))  
         norm2_grad=np.linalg.norm(np.array(grad)) # calcul norme 2 du gradient en x(ite)
-        print("norme gradient ite"+str(ite)+" : "+str(norm2_grad))
+        #print("norme gradient ite"+str(ite)+" : "+str(norm2_grad))
+        #print("."+str(norm2_grad))
     
     print("Il a fallu "+str(ite)+" iteration(s)")
     if(tab_val):
@@ -774,6 +871,64 @@ def func_relaxation_exact_exp_beta(beta,j,quantite,table_verite):
             Aj=Aj+quantite[i]*exp(-np.dot(TableVerSansj[i],BetaSansj))
     return(Bj/Aj)
 
+############# VERSION AVEC QUANTITE EN ENTREE AU LIEU DES CLASSIFIEURS +JEU DONNEE
+
+def Relaxation_exact_exp_beta_q(quantite,x0,epsi=10**(-6),nmax=None,tab_val=False):
+    """description
+            Trouve la combinaison lineaire des classifieurs de L_classifieur pour minimiser le risque convexifié
+            avec phi(x)=exp(-x)
+            On utilise un algorithme exacte de relaxation sur les beta_j 
+            INPUT :
+                    quantite : tableau des quantités calculé par fonction quantity_err
+                    x0 : point de depart.
+                    epsi : précision voulu de l'erreur gradient
+    """
+    def dphi(x):
+        return(-exp(-x))
+    
+    # Construction des outils necessaires à l'algo
+    table_Xj=Make_table_verite(len(x0),entiere=True)  # len(x0) est le nbr de classifieur par def et on la veut entiere
+
+    # Creation du vecteur gradient pour approximer l'erreur relative
+    DR2=Make_tab_dR2(dphi,quantite)
+    # Creation  des Tableaux
+    if (not nmax):
+        nmax=int(log(1/epsi))
+    # pour atteindre presicision epsi on a besoin de nmax iterations
+    tab_x=np.zeros([nmax,len(x0)]) # on va entreposer les valeurs de x_n
+    tab_grad=np.zeros(nmax)
+    # Valeur initiale
+    x=x0 
+    ite=0
+    # on initialise la norme du grad avec x0
+    grad=[]
+    for f in DR2:
+        grad.append(f(x))  
+    norm2_grad=np.linalg.norm(np.array(grad)) # calcul norme 2 du gradient en x(ite)
+
+    while(norm2_grad>epsi and ite<nmax):
+        tab_x[ite]=x 
+        tab_grad[ite]=norm2_grad
+        #print("beta ite "+str(ite)+" : "+str(x))
+
+        #ON RELAXE
+        for i in range(len(x0)):
+            x[i]=1/2*log(func_relaxation_exact_exp_beta(x,i+1,quantite,table_Xj)) # on met i+1 car commence à 0 donc X_1 est indexé par 0 et etc
+        ite+=1
+        
+        # on regarde le gradient de R2 en x
+        grad=[]
+        for f in DR2:
+            grad.append(f(x))  
+        norm2_grad=np.linalg.norm(np.array(grad)) # calcul norme 2 du gradient en x(ite)
+        #print("norme gradient ite"+str(ite)+" : "+str(norm2_grad))
+        #print("."+str(norm2_grad))
+    
+    #print("Il a fallu "+str(ite)+" iteration(s)")
+    if(tab_val):
+        return([tab_x,tab_grad,ite]) #renvoie les valeurs de xn, R2(xn), et err=R2(xn)-R2(sol_exact) et le nbr iteration 
+    else:
+        return(x)
 
 
 
@@ -857,7 +1012,7 @@ def func_relaxation_exact_logit(X,j,quantite):
 ######################### RELAXATION LOGIT EXACTE SUR bj N CLASSIFIEURS ##################
 ##########################################################################################
 
-def Relxation_exact_logit_beta(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=None,tab_val=False):
+def Relaxation_exact_logit_beta(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=None,tab_val=False):
     """description
             Trouve la combinaison lineaire des classifieurs de L_classifieur pour minimiser le risque convexifié
             avec phi(x)=exp(-x)
@@ -894,7 +1049,7 @@ def Relxation_exact_logit_beta(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=No
 
         #ON RELAXE
         for i in range(len(x0)):
-            x[i]=func_relaxation_exact_logit_beta(x,i+1,quantite,table_Xj) # on met i+1 car commence à 0 donc X_1 est indexé par 0 et etc
+            x[i]=func_relaxation_exact_logit_beta_opti(x,i+1,quantite,table_Xj,Methode="Newton") # on met i+1 car commence à 0 donc X_1 est indexé par 0 et etc
         ite+=1
         
         # on regarde le gradient de R2 en x
@@ -902,7 +1057,8 @@ def Relxation_exact_logit_beta(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=No
         for f in DR2:
             grad.append(f(x))  
         norm2_grad=np.linalg.norm(np.array(grad)) # calcul norme 2 du gradient en x(ite)
-        print("norme gradient ite"+str(ite)+" : "+str(norm2_grad))
+        #print("norme gradient ite"+str(ite)+" : "+str(norm2_grad))
+        #print("."+str(norm2_grad))
     
     print("Il a fallu "+str(ite)+" iteration(s)")
     if(tab_val):
@@ -910,7 +1066,7 @@ def Relxation_exact_logit_beta(L_Classifieur,jeu_donnee,x0,epsi=10**(-6),nmax=No
     else:
         return(x)
 
-
+# NON VECTORISE /OPTIMISE
 def func_relaxation_exact_logit_beta(beta,j,quantite,table_verite):
     BetaSansj=beta[:j-1]+beta[j:]
     signe_bj=table_verite[:,j-1]   # signe_bj stocke les derivés partielles des Xi (rangé comme dans tab_ver) par apport à beta_j
@@ -925,10 +1081,109 @@ def func_relaxation_exact_logit_beta(beta,j,quantite,table_verite):
             else:
                 Aj=Aj+quantite[i]*ap*exp_Xi_Sansbeta_j/(1+ap*exp_Xi_Sansbeta_j)
         return(Bj-Aj)
+    #print(".")
     ap=dichotomie_1D(frac_rationelle_aj,0,10000)[0]
+    #print("..")
     betap=log(ap)
     return(betap)
 
+
+# fonctionne avec les aj au lieu des Xj .... OPTIMISE
+def func_relaxation_exact_logit_beta_opti(beta,j,quantite,table_verite,Methode="Dichotomie"):
+    BetaSansj=beta[:j-1]+beta[j:]
+    signe_bj=table_verite[:,j-1]   # signe_bj stocke les derivés partielles des Xi (rangé comme dans tab_ver) par apport à beta_j
+    TableVerSansj=np.delete(table_verite,j-1,1) # supprime la colonne associé au j ieme classifieurs
+    # INITIALISATION
+    BaD=np.zeros(int(len(signe_bj)/2))   # recupere les denominateurs des Bj
+    BaN=np.zeros(int(len(signe_bj)/2))   # recupere les numerateurs des Bj 
+    AaD=np.zeros(int(len(signe_bj)/2))   # recupere les denominateurs des Aj
+    AaN=np.zeros(int(len(signe_bj)/2))   # recupere les numerateurs des Aj
+    indexB=0
+    indexA=0
+    for i,x in enumerate(signe_bj):
+        prodex=exp(-np.dot(TableVerSansj[i],BetaSansj))
+        if(x==+1):
+            
+            BaD[indexB]=prodex
+            BaN[indexB]=quantite[i]*prodex
+            indexB+=1
+        else:
+            AaD[indexA]=prodex
+            AaN[indexA]=quantite[i]*prodex
+            indexA+=1
+    
+    def frac_rationelle_aj(x,AaD=AaD,AaN=AaN,BaD=BaD,BaN=BaN):
+        
+        B=np.sum(BaN/(x+BaD))
+        A=np.sum(x*AaN/(1+x*AaD))
+        return(B-A)
+    def d_frac_rationelle_aj(x,AaD=AaD,AaN=AaN,BaD=BaD,BaN=BaN):
+        dB=np.sum(BaN/(x+BaD)**2)
+        dA=np.sum(AaN/(1+x*AaD)+x*AaN*AaD/(1+x*AaD)**2)
+        return(dB-dA)
+    if(Methode=="Newton"):
+        ap=Newton_1D(frac_rationelle_aj,d_frac_rationelle_aj,4)
+    else:
+        ap=dichotomie_1D(frac_rationelle_aj,0,10000)[0]
+    #print("..")
+    betap=log(ap)
+    return(betap)
+
+
+########## VERSION AVEC LES QUANTITE AU LIEU DES CLASSIFIEURS + JEU DONNEE
+
+def Relaxation_exact_logit_beta_q(quantite,x0,epsi=10**(-6),nmax=None,tab_val=False):
+    """description
+            Trouve la combinaison lineaire des classifieurs de L_classifieur pour minimiser le risque convexifié
+            avec phi(x)=exp(-x)
+            On utilise un algorithme exacte de relaxation sur les beta_j """
+    def dlogit(x):
+        return((-exp(-x)/(1+exp(-x)))/log(2)) #log(1+e^(-x))=ln(1+e^(-x))/ln(2) puis on derive
+    
+    # Construction des outils necessaires à l'algo
+    table_Xj=Make_table_verite(len(x0),entiere=True)  # len(x0) est le nbr de classifieur par def et on la veut entiere
+
+    DR2=Make_tab_dR2(dlogit,quantite)
+    # Creation  des Tableaux
+    if (not nmax):
+        nmax=int(log(1/epsi))
+    # pour atteindre presicision epsi on a besoin de nmax iterations
+
+    tab_x=np.zeros([nmax,len(x0)]) # on va entreposer les valeurs de x_n
+    tab_grad=np.zeros(nmax)
+
+    # Valeur initiale
+    x=x0 
+    ite=0
+    # on initialise la norme du grad avec x0
+    grad=[]
+    for f in DR2:
+        grad.append(f(x))  
+    norm2_grad=np.linalg.norm(np.array(grad)) # calcul norme 2 du gradient en x(ite)
+
+    while(norm2_grad>epsi and ite<nmax):
+        tab_x[ite]=x 
+        tab_grad[ite]=norm2_grad
+        #print("beta ite "+str(ite)+" : "+str(x))
+
+        #ON RELAXE
+        for i in range(len(x0)):
+            x[i]=func_relaxation_exact_logit_beta_opti(x,i+1,quantite,table_Xj,Methode="Newton") # on met i+1 car commence à 0 donc X_1 est indexé par 0 et etc
+        ite+=1
+        
+        # on regarde le gradient de R2 en x
+        grad=[]
+        for f in DR2:
+            grad.append(f(x))  
+        norm2_grad=np.linalg.norm(np.array(grad)) # calcul norme 2 du gradient en x(ite)
+        #print("norme gradient ite"+str(ite)+" : "+str(norm2_grad))
+        #print("."+str(norm2_grad))
+    
+    #print("Il a fallu "+str(ite)+" iteration(s)")
+    if(tab_val):
+        return([tab_x,tab_grad,ite]) #renvoie les valeurs de xn, R2(xn), et err=R2(xn)-R2(sol_exact) et le nbr iteration 
+    else:
+        return(x)
 
 
 
@@ -950,6 +1205,12 @@ def Classifieur_resultant(Beta,Classifieur):
         return(np.sign(np.dot(temp,Beta)))
     return C
 
+def Make_classifieur_res(Beta,L_Classifieur):
+    def C(x):
+        res=[]
+        for i in range(len(L_Classifieur)):
+            res.append(L_Classifieur[i](x))
+        return(np.sign(np.dot(Beta,res)))
 
 
 ######################################################################
@@ -974,6 +1235,7 @@ def dichotomie_1D(func,a,b,nmax=1000,epsi=10**(-10)):
         k=k+1
         x0=(a+b)/2
     r=tab_iter[:k]
+    #print(len(r))
     return([x0,r])
 
 
@@ -1204,7 +1466,7 @@ def F_cout_Ada(L_classifieur,jeu_donnee,poids):
     res_classification=np.zeros([m,n])
     Liste_cout=np.zeros(m)
     for j in range(m):
-        res_classification[j]=(1-etiquette*L_classifieur[j](x[:,0],x[:,1]))/2    # 1 si le point est mal classé et 0 sinon (par le classifieur j)
+        res_classification[j]=(1-etiquette*L_classifieur[j](x))/2    # 1 si le point est mal classé et 0 sinon (par le classifieur j)
         Liste_cout[j]=np.sum(res_classification[j]*poids)                        # on somme les mauvaise classsification pondéré par les poids pour chaque point
 
         if(Liste_cout[j]<Liste_cout[indice_min]):                 
@@ -1229,7 +1491,7 @@ def RELAXATION_BOOST(jeu_donnee,L_classifieur,M):
 
     for k in range(M):
         for i in range(m):
-            pred=L_classifieur[i](x[:,0],x[:,1])                   # classification hypothetique du classifieur i (-1 ou 1 en fonciton de la prediction)
+            pred=L_classifieur[i](x)                   # classification hypothetique du classifieur i (-1 ou 1 en fonciton de la prediction)
             res_class=(1-etiquette*pred)/2                         # contient 1 pour les points mal classé et 0 pour ceux bien classé
             e_m=np.sum(res_class*poids)/np.sum(poids)
             alpha_m[k,i]=log((1-e_m)/e_m)/2                                #calcul alpha pour le i-eme classifieur à l'iteration k

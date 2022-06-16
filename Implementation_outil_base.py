@@ -11,6 +11,7 @@ def Make_table_verite(n):
     table_verite=np.concatenate((table_verite,table_verite[::-1]*(-1)),axis=0)
     return(table_verite)
 
+
 def Make_jeu_donnee(L,n):
     """Liste est une liste de la forme : [[mu1 Cov1],[mu2 cov2],...]
     et n est le nombre de point de chaque cluster que l'on veut simuler
@@ -18,14 +19,10 @@ def Make_jeu_donnee(L,n):
     et son appartenance au cluster (cas à 2 cluster :+1 ou -1)
     /!\ Fonctionne que pour 2 cluster (Pb pour creation de b)"""
     Liste_point=[]
-    x=[]
-    y=[]
-    for i in range(len(L)):
-        Liste_point.append(np.random.multivariate_normal(L[i][0], L[i][1], n).T)
-        x=np.hstack((x,Liste_point[i][0])) # on concatene les abscisse des clust 1 et 3 
-        y=np.hstack((y,Liste_point[i][1])) # pareil mais les ordonnées
-    jeu_donnee=np.vstack((x,y)).T# on obtient le tableau (x,y)
-    #on insere leur identité (quel cluster ils sont) res: tableau (x,y,id)
+    jeu_donnee=np.random.multivariate_normal(L[0][0], L[0][1], n)        # on initialise avec le premier cluster pour donner la bonne shape à jeu_donnee
+    for i in range(1,len(L)):
+        Liste_point=np.random.multivariate_normal(L[i][0], L[i][1], n)
+        jeu_donnee=np.vstack((jeu_donnee,Liste_point))
     b=np.ones(np.shape(jeu_donnee)[0])
     b[:n]=b[:n]*(-1)
     jeu_donnee=np.insert(jeu_donnee,len(jeu_donnee[1]),b,axis=1) 

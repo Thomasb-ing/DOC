@@ -1,0 +1,84 @@
+\documentclass{article}
+
+\usepackage{latexsym,amsmath,amssymb,amscd,amsfonts,amsthm}
+
+
+\newcommand{\bs}{\left\{}
+\newcommand{\es}{\right.}
+\newcommand{\ba}{\begin{array}}
+\newcommand{\ea}{\end{array}}
+\newcommand{\be}{\begin{equation}}
+\newcommand{\ee}{\end{equation}}
+\newcommand{\R}{\mathbb{R}}
+\def\RR{{\rm I\hspace{-0.50ex}R} }
+\newtheorem{lemma}{Lemma}
+\newtheorem{prop}{Proposition}
+\newtheorem{defi}{Definition}
+\title{Relaxation algorithm for the logit function}
+\author{O. Lafitte}
+\date{}
+\begin{document}
+
+\maketitle
+\subsection{Case of three classifiers}
+The logistic function is $\phi_l(x)=\frac{\ln (1+e^{-x}}{\ln 2}$. The iterative procedure to minimize the function
+
+$$(\sum_j (n_j+m_j))R_{\phi_l}(\beta_1, \beta_2, \beta_3)=\sum_j n_j\phi_l(-X_j)+m_j\phi_l(X_j)$$
+known as relaxation writes on $e^{X_j^n}=a_j^n$ as follows (we treat only the case of finding $a_1^{n+1}$ in terms of $a_2^n$ and $a_3^n$):
+
+$$-n_0\phi'_l(-X_1^{n+1}-X_2^n-X_3^n)+m_0\phi'_l(X_1^{n+1}+X_2^n+X_3^n)-n_1\phi'_l(-X_1^{n+1})+m_1\phi(X_1^{n+1})=0.$$
+
+Use $\ln 2\phi'(-x)= -\frac{e^x}{1+e^x}, \ln 2\phi'(x)=-\frac{1}{1+e^{x}}$. One gets the induction equality
+
+$$\frac{n_0a_1^{n+1}a_2^na_3^n-m_0}{1+a_1^{n+1}a_2^na_3^n}+\frac{n_1a_1^{n+1}-m_1}{1+a_1^{n+1}}=0,$$
+that is
+$$(n_0+n_1)a_2^na_3^n (a_1^{n+1})^2+((n_0-m_1)a_2^na_3^n-m_0+n_1)a_1^{n+1}-m_0-m_1=0.$$
+This equation has only one strictly positive root, which is
+$$a_1^{n+1}= \frac{((n_0-m_1)a_2^na_3^n-m_0+n_1)}{2(n_0+n_1)a_2^na_3^n}+\sqrt{( \frac{((n_0-m_1)a_2^na_3^n-m_0+n_1)}{2(n_0+n_1)a_2^na_3^n})^2+\frac{m_0+m_1}{(n_0+n_1)a_2^na_3^n}}.$$
+It is then a consequence of symmetries to obtain
+$$a_2^{n+1}= \frac{((n_0-m_2)a_1^{n+1}a_3^n-m_0+n_2)}{2(n_0+n_2)a_1^{n+1}a_3^n}+\sqrt{( \frac{((n_0-m_2)a_1^{n+1}a_3^n-m_0+n_2)}{2(n_0+n_2)a_1^{n+1}a_3^n})^2+\frac{m_0+m_2}{(n_0+n_2)a_1^{n+1}a_3^n}}.$$
+$$a_3^{n+1}= \frac{((n_0-m_3)a_1^{n+1}a_2^{n+1}-m_0+n_3)}{2(n_0+n_3)a_1^{n+1}a_2^{n+1}}+\sqrt{( \frac{((n_0-m_3)a_1^{n+1}a_2^{n+1}-m_0+n_3)}{2(n_0+n_3)a_1^{n+1}a_2^{n+1}})^2+\frac{m_0+m_3}{(n_0+n_3)a_1^{n+1}a_2^{n+1}}}.$$
+
+
+\begin{prop}
+Under the hypothesis that at least three pairs are full, the relaxation algorithm converges.
+\end{prop}
+\begin{proof}
+Assume for simplicity that the pairs $1,2,3$ are full. We start from the point $(X_1, X_2, X_3)=(0,0,0)$ for which the value of the convexified cost is $n=\sum (n_j+m_j)$. 
+One checks
+$$\ln 2\phi_l''(-x)= \frac{e^{-x}}{(1+e^{-x})^2}, \ln 2\phi_l''(x)= \frac{e^x}{(1+e^x)^2}=\frac{e^x}{e^{2x}(1+e^{-x})^2} =\ln 2 \phi_l''(x).$$
+
+Hence the convexified cost function is strictly convex on $\R^3$.
+
+The relaxation algorithm defines a sequence $(X_1^n, X_2^n, X_3^n)$ such that $R_{\phi_l}(\beta_1^n, \beta_2^n, \beta_3^n)$ is decreasing. One observes that 
+$$\sum_{j=1}^3 n_j\phi_l(-X_j)+m_j\phi_l(X_j)\geq \sum_{j=1}^3 n_j\phi_l(-\ln\frac{m_j}{n_j})+m_j\phi_l(\ln\frac{m_j}{n_j})+\sum_{j=1}^3 (n_j+m_j)(X_j-\ln \frac{m_j}{n_j})^2r_j(X_j)$$
+where $r_j(X_j)=\int_0^1 \phi''_l(\ln \frac{m_j}{n_j}+t(X_j-(\ln \frac{m_j}{n_j}))dt$.
+
+Hence, on any compact set $K$ of $\R^3$, the functions $r_j(X_j)$ are bounded below because $\phi_l''$ is strictly positive, hence there exists $\alpha_K$ such that 
+$$\sum_{j=1}^3 n_j\phi_l(-X_j)+m_j\phi_l(X_j)\geq \sum_{j=1}^3 n_j\phi_l(-\ln\frac{m_j}{n_j})+m_j\phi_l(\ln\frac{m_j}{n_j})+\alpha_K\sum_{j=1}^3 (n_j+m_j)(X_j-\ln \frac{m_j}{n_j})^2,$$
+$$ \forall j=1,2,3(n_j+m_j)\phi_l''(X_j)\geq (n_j+m_j)\alpha_K.$$
+
+
+We show that the sequences $(X_1^n),( X_2^n), (X_3^n)$ are bounded. Indeed, assume that there is a subsequence of $X_1^n$ which goes to $-\infty$. As $m_j\phi(-X_j^n)$ goes to $+\infty$ because $m_j>0$, and as $R_{\phi_l}(\beta_1^n, \beta_2^n, \beta_3^n)$ is bounded, we have a contradiction. This holds also when a subsequence of $X_1^n$ goes to $+\infty$, in which case $n_j\phi(X_j^n)$ goes to $+\infty$, hence contradiction. Hence $(X_1^n, X_2^n, X_3^n)\subset K$, $K$ compact, and we can, extending $K$ to its convexification, assume that $K$ is convex, closed, compact.
+
+The hypothesis of the theorem of convergence of relaxation algorithm are fulfilled ($\alpha_K$ convex on $K$ closed convex, with a derivative $M$-Lipschitz on $K$), hence the result.
+\end{proof}
+\section{General case}
+In this section, we adopt the notation $X_{i_1i_2...i_m}=\sum (2i_j-1)\beta_j$, where $I_j\in \{0,1\}$ for all $j$. A base element is chosen to be $(i_1, ..., i_m)$ of sum less than $\frac{p}{2}$ (if $p$ is even, we will treat differently the case of the elements of sum equal to $\frac{p}{2}$), and its dual element is the element $X_{1-i_1....1-i_m}$. But this does not change the unknowns
+We denote by $a_j=e^{\beta_j}$, which means that
+$$X_{i_1....i_m}=\Pi_{j=1}^ma_j^{2i_j-1}.$$
+The convexified cost associated with the Logit function is
+$$n\ln 2R_l(\beta)=\sum_{(i_1, ..., i_m)\in \{0,1\}^m}n_{i_1....i_m}\ln (1+\Pi_{j=1}^ma_j^{2i_j-1}).$$
+One checks that
+$$\ba{ll}n\ln 2 \partial_{\beta_p}R_l(\beta)&=\sum_{(i_1, ..., i_m)\in \{0,1\}^m}n_{i_1....i_m}(1-2i_p)\frac{\Pi_{j=1}^ma_j^{2i_j-1}}{1+\Pi_{j=1}^ma_j^{2i_j-1}}\\
+&=-\sum_{(i_1, ..., i_m)\in \{0,1\}^m, i_p=1}n_{i_1....i_m}\frac{a_p\Pi_{j\not=p}a_j^{2i_j-1}}{1+a_p\Pi_{j\not=p}a_j^{2i_j-1}}\\
+&+\sum_{(i_1, ..., i_m)\in \{0,1\}^m, i_p=0}n_{i_1....i_m}\frac{\Pi_{j\not=p}a_j^{2i_j-1}}{a_p+\Pi_{j\not=p}a_j^{2i_j-1}}\ea$$
+Note that this function is strictly decreasing, and that its limit in $0$ is equal to $\sum_{i_p=0}n_{i_1...i_m}$ and its limit in $+\infty$ is equal to $-\sum_{i_p=1}n_{i_1...i_m}$, hence has a unique point of intersection.
+
+The sequence that the relaxation algorithm uses is the sequence of solutions $\beta_p^{k+1}$ of
+
+$$\partial_{\beta_p}R_l(\beta_j^{k+1}, j<p, \beta_p, \beta_j^{k}j>p)=0$$
+with the convention that $\beta_j^{k+1}, j<p$ is empty if $p=1$ and $\beta_j^{k}j>p$ is empty if $p=m$.
+
+It is an equation on $a_p$, with the identification of all the coefficients $\Pi_{j\not=p}a_j^{2i_j-1}$ as $\Pi_{j<pp}(a_j^{k+1})^{2i_j-1}\Pi_{j>p}(a_j^{k+1})^{2i_j-1}$. Using the information that it is decreasing can help treat it by dichotomy as well. Note that the case $a_p=1$ is easy to deal with thanks to the obtention of the element $(a_j^{k+1}, j<p, a_j^k, j>p)$, (and for the sake's of not too much complicated, I forgot the index of the general iteration, I used only the iteration on $j$ in one loop).
+\end{document}
