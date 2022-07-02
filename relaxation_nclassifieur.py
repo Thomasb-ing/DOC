@@ -1205,13 +1205,39 @@ def Classifieur_resultant(Beta,Classifieur):
         return(np.sign(np.dot(temp,Beta)))
     return C
 
-def Make_classifieur_res(Beta,L_Classifieur):
+def Make_classifieur_res0(Beta,L_Classifieur):
+    """Description
+                    INPUT:
+                            Classifieurf: liste des classifieurs sous forme [f_1,f_2,f_3,....]
+                            beta: vecteur servant à la combinaison lineaire des Classifieurs
+                    OUTPUT:
+                            Classifieur resultant : sign(beta.Classifieurf)
+    PS: cette fonction renvoie un classifieur qui ne peut prendre qu'un seul point en entrée
+    """
     def C(x):
+        m=len(Beta)
         res=[]
-        for i in range(len(L_Classifieur)):
+        for i in range(m):
             res.append(L_Classifieur[i](x))
         return(np.sign(np.dot(Beta,res)))
 
+
+def Make_Classifieur_res1(Classifieurf,beta):
+    """Description
+                    INPUT:
+                            Classifieurf: liste des classifieurs sous forme [f_1,f_2,f_3,....]
+                            beta: vecteur servant à la combinaison lineaire des Classifieurs
+                    OUTPUT:
+                            Classifieur resultant : sign(beta.Classifieurf)
+        PS: cette fonction renvoie un classifieur qui peut prendre plusieur point en entrée et renvoyer la prediction de chaque point
+    """
+    m=len(beta)
+    def H(x,m=m,beta=beta):
+        res=np.zeros([np.shape(x)[0],m])
+        for i in range(len(Classifieurf)):
+            res[:,i]=Classifieurf[i](x)
+        return(np.sign(np.dot(res,beta)))
+    return(H)
 
 ######################################################################
 #################  CALCUL SOLUTION EXACT POUR EXP VIA T0 CAS 3 CLASSIFIEURS #####################
@@ -1499,3 +1525,137 @@ def RELAXATION_BOOST(jeu_donnee,L_classifieur,M):
             poids=poids/np.sum(poids)                                    # normalisation des poids pour obtenir une distribution
             
     return(alpha_m)
+
+
+# ADAPTATION DE L'ALGO ADABOOST SUR LA FONCTION logit(x)= log(1+exp(-x))
+
+
+def ADALOGIT(jeu_donnee,L_classifieur,M=None):
+    """Descritpion
+                INPUT:
+                jeu_donnee      : jeu de donnée
+                L_classifieur   : Liste des classifieurs faiblent
+                M               : Nombre d'iteration 
+                OUTPUT:
+    """
+    n=len(jeu_donnee)    # nombre de points
+    m=len(L_classifieur) # nombre de classsifieurs
+    dim=len(jeu_donnee[0])-1  # dimension R^dim de travaille (pour l'instant R^2)
+
+    x=jeu_donnee[:,:dim]
+    etiquette=jeu_donnee[:,dim]
+
+    if(M==None):
+        M=m
+
+    #initialisation
+    poids=np.ones(n)/n               #w_i^(0)
+    z=np.zeros(M)
+    alpha_m=np.zeros(M)              #\alpha_m
+    indice_m=np.zeros(M)
+    e_m=0                            #\epsilon_m
+
+    for i in range(M):
+        outil=F_cout_Adalogit(L_classifieur,jeu_donnee,poids)         # stock le cout pondéré et le resultat de bonne mauvaise classsification
+        Liste_cout_min=outil[0]                                                # couts du classsifieurs minimisant le cout pondéré à l'étape i
+        res_class_min=outil[1]                                                # resultat des bonnes (0) et mauvaise classification (1) du classifieur minimisant le cout pondéré
+        res_mod=(1-2*res_class_min)
+        indice_m[i]=int(outil[2])
+        e_m=Liste_cout_min/np.sum(poids)
+        alpha_m[i]=log((1-e_m)/e_m)/2
+        poids=poids*np.exp(-alpha_m[i]*res_mod)                       #mise a jour des poids en fonction des mauvaise classification du classifieur minimisant le cout pondéré
+        poids=poids/np.sum(poids)                                 # normalisation des poids  pour obtenir une distribution
+
+    return(alpha_m,indice_m)
+
+def F_cout_Adalogit(L_classifieur,jeu_donnee,poids):
+    """"
+        INPUT :
+                L_classifieur : liste de classifieurs faibles
+                jeu_donnee    : jeu de donnée sous la forme [[x1,etiquette],[x2, etiquette],....]
+                poids         : poids donnée pour chaque point du jeu de donnée
+        OUTPUT :
+                cout_min,res_class_min              si Relax=False    
+        """
+
+    n=len(jeu_donnee)         # nombre de points
+    dim=len(jeu_donnee[0])-1  # dimension R^dim de travaille (pour l'instant R^2)
+    m=len(L_classifieur)      # nombre de classsifieurs
+
+    # separation etiquette et point du jeu de donnée
+    x=jeu_donnee[:,:dim]
+    etiquette=jeu_donnee[:,dim]
+    indice_min=0
+    res_classification=np.zeros([m,n])
+    Liste_cout=np.zeros(m)
+    for j in range(m):
+        res_classification[j]=(1-etiquette*L_classifieur[j](x))/2    # 1 si le point est mal classé et 0 sinon (par le classifieur j)
+        Liste_cout[j]=np.sum(res_classification[j]*poids)                        # on somme les mauvaise classsification pondéré par les poids pour chaque point
+
+        if(Liste_cout[j]<Liste_cout[indice_min]):                 
+            indice_min=j                                          # on recupere dans indice_min l'indice du classifieur minimisant le cout pondéré        
+
+    return(Liste_cout[indice_min],res_classification[indice_min],indice_min)    # on renvoie le cout pondéré et l'ensemble des (0/1) pour l'indice minimisant le cout pondéré
+
+
+
+
+###################################################################"
+######### AXE DE RECHERCHE SUR ARBRE DE BOOSTING ##################
+###################################################################
+
+
+def Tree_boost_exp(Nb_class,Nb_level,jeu_donnee):
+    """Description
+                    INPUT:
+                            Nb_class: Nombre de classifieur faiblent qui seront les feuilles de l'arbre (le depart)
+                            Nb_level: Nombre de fois où l'on procede à un regroupement de Nb_class**(1/Nb_level) classifieur en un via boosting
+                            jeu_donnee: jeu de donnée
+                    OUTPUT:
+                        Classifieur resultant d'un arbre à Nb_level et à Nb_class feuille.
+
+
+        PS: il faut que Nb_class**(1/Nb_level) soit un entier naturel pour que l'algorithme fonctionne
+    """
+    fClassifieur=Make_good_classifieur_medRn(Nb_class,jeu_donnee)[0]
+
+
+###############################################################
+################### AFFICHAGE REGION DE CLASSIFICATION ########
+###############################################################
+
+
+def Plot_region_Classifieur(H,box,Nmax,jeu_donnee):
+    """Description
+                    INPUT:
+                        H: classifieur dont on veut voir les regions de décision
+                        box: la region de R**2 que l'on veut voir classifier
+                        Nmax: nombre de point tiré au hasard dans la region pour etre classifié
+                        jeu_donnee: jeu de donnée
+                    OUTPUT:
+                        Plot la region de classfication du classifieur H dans la region délimité par box.
+    """
+    # tirage des Nmax points aléatoire dans le pavé box
+    xrang=np.random.uniform(box[0][0],box[0][1],Nmax)
+    yrang=np.random.uniform(box[1][0],box[1][1],Nmax)
+    # on met les points dans une liste pour créer un jeu de donneé
+    point=np.array([xrang,yrang,]).T
+    
+    #Calcul du taux de réussite du classifieur H pour le jeu de donnée
+    tx_reussite=np.sum((H(jeu_donnee[:,:2])*jeu_donnee[:,2]+1)/2)/len(jeu_donnee)
+    res=H(point)
+    # Trie pour avoir les points de classA avant les points de classB
+    nb_class1=int(np.sum(1-res)/2)
+    x_tri=xrang[np.argsort(res)]
+    y_tri=yrang[np.argsort(res)]
+    
+    
+    #Affichage de la region de classification
+    fig = plt.figure(1,facecolor=(1, 1, 1))
+    plt.clf()
+    plt.scatter(x_tri[:nb_class1],y_tri[:nb_class1],s=4,label="ClassB")
+    plt.scatter(x_tri[nb_class1:],y_tri[nb_class1:],s=4,label="ClassA")
+    plt.legend()
+    plt.xlabel("x")
+    plt.ylabel("y")
+    plt.title("tx reussite : "+str(round(100*tx_reussite,2))+"%")
